@@ -113,4 +113,24 @@ Ad ogni ciclo, l'agente apprende dai trade passati analizzando il rendimento (in
 *Questo software è fornito a scopo educativo e di ricerca. Il trading su mercati finanziari reali comporta rischi elevati. Gli automatismi forniti da modelli LLM possono comportarsi in modo inaspettato. Gli autori non si assumono alcuna responsabilità per perdite finanziarie derivanti dall'utilizzo di questo bot.*
 
 ---
-*Personalizzazione a cura di [nziria](https://github.com/nziria).*
+
+## 🤝 Riconoscimenti e Crediti
+
+Questo progetto è un fork e un'estensione personalizzata del framework open-source **[TradingAgents](https://github.com/TauricResearch/TradingAgents)** sviluppato da **[Tauric Research](https://tauric.ai/)**. Si ringraziano gli sviluppatori originari per lo straordinario lavoro di ricerca e sviluppo nel campo del trading multi-agente basato su LLM.
+
+Se utilizzi questo framework o questa estensione per scopi scientifici, ti invitiamo a citare il lavoro originale:
+
+```bibtex
+@misc{xiao2025tradingagentsmultiagentsllmfinancial,
+      title={TradingAgents: Multi-Agents LLM Financial Trading Framework}, 
+      author={Yijia Xiao and Edward Sun and Di Luo and Wei Wang},
+      year={2025},
+      eprint={2412.20138},
+      archivePrefix={arXiv},
+      primaryClass={q-fin.TR},
+      url={https://arxiv.org/abs/2412.20138}, 
+}
+```
+
+---
+*Personalizzazione e adattamenti a cura di [nziria](https://github.com/nziria).*
