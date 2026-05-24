@@ -5,9 +5,9 @@
 [![Local LLM](https://img.shields.io/badge/LLM-Local%20(Ollama%20%2B%20Qwen2.5)-orange?style=flat-square)](#)
 [![MT5 Integration](https://img.shields.io/badge/MetaTrader-5--Integration-brightgreen?style=flat-square)](#)
 
-Benvenuto su **AgenteTrading**, una versione altamente personalizzata ed estesa del framework open-source **TradingAgents** sviluppata da **nziria**. 
+Questo repository è un **fork personalizzato** del framework open-source **[TradingAgents](https://github.com/TauricResearch/TradingAgents)** (sviluppato originariamente dal team di **[Tauric Research](https://tauric.ai/)**, non da me).
 
-Questo sistema implementa un'architettura multi-agente per l'analisi finanziaria e l'esecuzione automatizzata di operazioni di trading su Forex e Criptovalute, connettendosi direttamente a **MetaTrader 5 (MT5)** e girando in modo totalmente **locale** grazie a modelli LLM leggeri e performanti.
+Su questa base solida, **nziria** ha implementato estensioni proprietarie e adattamenti specifici per connettere l'analisi finanziaria multi-agente direttamente a **MetaTrader 5 (MT5)**, eseguendo il sistema interamente in **locale** tramite modelli LLM leggeri e performanti.
 
 ---
 
