@@ -138,7 +138,7 @@ def audit_and_manage_positions(ticker: str) -> dict:
 
     # Gestione del Trailing Stop persistente per Forex
     trailing_state = {}
-    trailing_file = Path("C:/Users/claud/.tradingagents/memory/trailing_profits.json")
+    trailing_file = Path.home() / ".tradingagents" / "memory" / "trailing_profits.json"
     if is_forex:
         trailing_file.parent.mkdir(parents=True, exist_ok=True)
         if trailing_file.exists():
