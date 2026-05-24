@@ -112,10 +112,15 @@ def audit_and_manage_positions(ticker: str) -> dict:
 
     # Carica le soglie e i limiti da .env
     default_profit_threshold = float(os.getenv("MT5_PROFIT_TAKING_THRESHOLD", "5.00"))
-    max_positions = int(os.getenv("MT5_MAX_OPEN_POSITIONS", "2"))
 
     symbol_clean = ticker.upper().replace("-", "").replace("=X", "")
     is_forex = symbol_clean in ["EURUSD", "GBPUSD"]
+
+    # Limite massimo di posizioni: 3 per BTC-USD, altrimenti 2 (o configurato in .env)
+    if symbol_clean == "BTCUSD":
+        max_positions = 3
+    else:
+        max_positions = int(os.getenv("MT5_MAX_OPEN_POSITIONS", "2"))
 
     if not initialize_mt5():
         logger.error("[AUDIT] Impossibile connettersi a MetaTrader 5 per l'audit delle posizioni.")
