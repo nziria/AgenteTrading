@@ -36,7 +36,10 @@ from tradingagents.agents.utils.agent_utils import (
     get_income_statement,
     get_news,
     get_insider_transactions,
-    get_global_news
+    get_global_news,
+    get_mt5_candlestick_breakdown,
+    get_mt5_account_info,
+    get_mt5_open_positions,
 )
 
 from .checkpointer import checkpoint_step, clear_checkpoint, get_checkpointer, thread_id
@@ -164,6 +167,7 @@ class TradingAgentsGraph:
                     get_stock_data,
                     # Technical indicators
                     get_indicators,
+                    get_mt5_candlestick_breakdown,
                 ]
             ),
             "social": ToolNode(
@@ -382,6 +386,9 @@ class TradingAgentsGraph:
                 self.config["data_cache_dir"], company_name, str(trade_date)
             )
 
+        # Parse and execute order on MT5 if enabled
+        self._check_and_execute_mt5_trade(company_name, final_state)
+
         return final_state, self.process_signal(final_state["final_trade_decision"])
 
     def _log_state(self, trade_date, final_state):
@@ -429,3 +436,111 @@ class TradingAgentsGraph:
     def process_signal(self, full_signal):
         """Process a signal to extract the core decision."""
         return self.signal_processor.process_signal(full_signal)
+
+    def _check_and_execute_mt5_trade(self, symbol: str, final_state: dict):
+        """Parse the Portfolio Manager's markdown decision and execute a real trade on MT5 if enabled."""
+        if not self.config.get("mt5_auto_trade_enabled", False):
+            # Also check environment variable override just in case
+            import os
+            auto_trade_env = os.getenv("MT5_AUTO_TRADE_ENABLED", "False").strip().lower() in ("true", "1")
+            if not auto_trade_env:
+                return
+
+        logger.info("MetaTrader 5 Auto-Trading is ENABLED. Parsing PM decision for order details...")
+        decision_str = final_state.get("final_trade_decision", "")
+        if not decision_str:
+            logger.warning("No final trade decision found to execute on MT5.")
+            return
+
+        # Simple markdown parser
+        lines = decision_str.split("\n")
+        action = "Hold"
+        stop_loss = None
+        take_profit = None
+        lot_size = 0.01  # default fallback lot size
+        
+        for line in lines:
+            line_strip = line.strip()
+            line_lower = line_strip.lower()
+            
+            # Match actions/ratings/recommendations
+            if any(line_lower.startswith(p) for p in [
+                "**rating**:", "rating:",
+                "**action**:", "action:",
+                "**recommendation**:", "recommendation:",
+                "**decision**:", "decision:"
+            ]):
+                action = line_strip.split(":", 1)[1].replace("**", "").replace("*", "").strip()
+            # Match stop loss / SL
+            elif any(line_lower.startswith(p) for p in [
+                "**stop loss**:", "stop loss:",
+                "**sl**:", "sl:"
+            ]):
+                try:
+                    stop_loss = float(line_strip.split(":", 1)[1].replace("**", "").replace("*", "").strip())
+                except ValueError:
+                    pass
+            # Match take profit / TP
+            elif any(line_lower.startswith(p) for p in [
+                "**take profit**:", "take profit:",
+                "**tp**:", "tp:"
+            ]):
+                try:
+                    take_profit = float(line_strip.split(":", 1)[1].replace("**", "").replace("*", "").strip())
+                except ValueError:
+                    pass
+            # Match lot size / sizing
+            elif any(line_lower.startswith(p) for p in [
+                "**lot size**:", "lot size:",
+                "**sizing**:", "sizing:"
+            ]):
+                try:
+                    lot_size = float(line_strip.split(":", 1)[1].replace("**", "").replace("*", "").strip())
+                except ValueError:
+                    pass
+
+        # Only BUY and OVERWEIGHT open NEW positions on MT5.
+        # SELL and UNDERWEIGHT mean "reduce/close existing" — the scheduler's
+        # pre-audit profit-taking logic handles closures programmatically.
+        # We do NOT open new orders for SELL/UNDERWEIGHT to avoid compounding exposure.
+        if action.upper() in ["SELL", "UNDERWEIGHT"]:
+            msg = f"Rating '{action}' rilevato: segnale di riduzione/chiusura posizioni. Nessun nuovo ordine aperto (gestito dallo scheduler)."
+            logger.info(msg)
+            final_state["mt5_execution_result"] = {"success": True, "message": msg}
+            return
+
+        if action.upper() in ["BUY", "OVERWEIGHT"]:
+            # Pre-execution double-layer safety validation:
+            if stop_loss is None or stop_loss <= 0 or take_profit is None or take_profit <= 0:
+                msg = f"Ordine MT5 annullato preventivamente: gli agenti non hanno fornito livelli di Stop Loss e/o Take Profit validi (SL: {stop_loss}, TP: {take_profit})."
+                logger.error(msg)
+                final_state["mt5_execution_result"] = {
+                    "success": False,
+                    "message": msg
+                }
+                return
+
+            if lot_size < 0.01 or lot_size > 0.60:
+                msg = f"Ordine MT5 annullato preventivamente: Lotto di dimensione non sicura ({lot_size}). Deve essere compreso tra 0.01 e 0.60."
+                logger.error(msg)
+                final_state["mt5_execution_result"] = {
+                    "success": False,
+                    "message": msg
+                }
+                return
+
+            logger.info(f"Triggering MT5 Executor for {symbol} ({action}) - Lot: {lot_size} | SL: {stop_loss} | TP: {take_profit}")
+            from tradingagents.dataflows.mt5_executor import execute_mt5_order
+            try:
+                res = execute_mt5_order(
+                    symbol=symbol,
+                    action=action,
+                    lot_size=lot_size,
+                    stop_loss=stop_loss,
+                    take_profit=take_profit
+                )
+                logger.info(f"MT5 Order Result: {res['message']}")
+                final_state["mt5_execution_result"] = res
+            except Exception as e:
+                logger.error(f"Failed to execute MT5 order: {e}")
+                final_state["mt5_execution_result"] = {"success": False, "message": f"Exception: {e}"}

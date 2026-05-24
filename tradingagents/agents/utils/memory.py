@@ -70,26 +70,50 @@ class TradingMemoryLog:
 
     def get_past_context(self, ticker: str, n_same: int = 5, n_cross: int = 3) -> str:
         """Return formatted past context string for agent prompt injection."""
-        entries = [e for e in self.load_entries() if not e.get("pending")]
-        if not entries:
-            return ""
+        clean_ticker = ticker.upper().replace("-", "").replace("=X", "")
+        all_entries = self.load_entries()
 
-        same, cross = [], []
-        for e in reversed(entries):
-            if len(same) >= n_same and len(cross) >= n_cross:
-                break
-            if e["ticker"] == ticker and len(same) < n_same:
-                same.append(e)
-            elif e["ticker"] != ticker and len(cross) < n_cross:
-                cross.append(e)
+        if clean_ticker == "XAUUSD":
+            # Per XAUUSD carichiamo tutti i trade (sia pending che risolti) per massimizzare l'apprendimento
+            same_ticker_entries = [e for e in all_entries if e["ticker"].upper().replace("-", "").replace("=X", "") == "XAUUSD"]
+            same = list(reversed(same_ticker_entries))[:10]
+            
+            # Recupera solo i trade risolti/completati degli altri ticker
+            cross_entries = [e for e in all_entries if e["ticker"].upper().replace("-", "").replace("=X", "") != "XAUUSD" and not e.get("pending")]
+            cross = list(reversed(cross_entries))[:3]
+        else:
+            entries = [e for e in all_entries if not e.get("pending")]
+            if not entries:
+                return ""
+
+            same, cross = [], []
+            for e in reversed(entries):
+                if len(same) >= n_same and len(cross) >= n_cross:
+                    break
+                if e["ticker"] == ticker and len(same) < n_same:
+                    same.append(e)
+                elif e["ticker"] != ticker and len(cross) < n_cross:
+                    cross.append(e)
 
         if not same and not cross:
             return ""
 
         parts = []
         if same:
-            parts.append(f"Past analyses of {ticker} (most recent first):")
-            parts.extend(self._format_full(e) for e in same)
+            if clean_ticker == "XAUUSD":
+                parts.append("!!! ATTENZIONE ANOMALIA PRESTAZIONI SU XAUUSD (GOLD) !!!")
+                parts.append("Di seguito sono riportati gli ULTIMI 10 TRADE E DECISIONI SU XAUUSD (compresi quelli in attesa di risoluzione).")
+                parts.append("Studiateli attentamente per capire quali errori di valutazione, lotti eccessivi o Stop Loss non ottimali sono stati proposti:")
+            else:
+                parts.append(f"Past analyses of {ticker} (most recent first):")
+            
+            for e in same:
+                if e.get("pending"):
+                    tag = f"[{e['date']} | {e['ticker']} | {e['rating']} | STATO: PENDING/ATTIVO]"
+                    entry_str = f"{tag}\n\nDECISION:\n{e['decision']}"
+                    parts.append(entry_str)
+                else:
+                    parts.append(self._format_full(e))
         if cross:
             parts.append("Recent cross-ticker lessons:")
             parts.extend(self._format_reflection_only(e) for e in cross)

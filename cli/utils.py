@@ -523,6 +523,7 @@ def ask_output_language() -> str:
         "Select Output Language:",
         choices=[
             questionary.Choice("English (default)", "English"),
+            questionary.Choice("Italian (Italiano)", "Italian"),
             questionary.Choice("Chinese (中文)", "Chinese"),
             questionary.Choice("Japanese (日本語)", "Japanese"),
             questionary.Choice("Korean (한국어)", "Korean"),

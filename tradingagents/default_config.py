@@ -17,6 +17,7 @@ _ENV_OVERRIDES = {
     "TRADINGAGENTS_MAX_RISK_ROUNDS":      "max_risk_discuss_rounds",
     "TRADINGAGENTS_CHECKPOINT_ENABLED":   "checkpoint_enabled",
     "TRADINGAGENTS_BENCHMARK_TICKER":     "benchmark_ticker",
+    "TRADINGAGENTS_MT5_AUTO_TRADE_ENABLED": "mt5_auto_trade_enabled",
 }
 
 
@@ -38,6 +39,16 @@ def _apply_env_overrides(config: dict) -> dict:
         if raw is None or raw == "":
             continue
         config[key] = _coerce(raw, config.get(key))
+
+    # Support nested environment overrides for data vendors
+    vendor_stock = os.environ.get("TRADINGAGENTS_DATA_VENDOR_STOCK")
+    if vendor_stock:
+        config.setdefault("data_vendors", {})["core_stock_apis"] = vendor_stock
+
+    vendor_indicators = os.environ.get("TRADINGAGENTS_DATA_VENDOR_INDICATORS")
+    if vendor_indicators:
+        config.setdefault("data_vendors", {})["technical_indicators"] = vendor_indicators
+
     return config
 
 
@@ -67,6 +78,8 @@ DEFAULT_CONFIG = _apply_env_overrides({
     # Checkpoint/resume: when True, LangGraph saves state after each node
     # so a crashed run can resume from the last successful step.
     "checkpoint_enabled": False,
+    # MetaTrader 5 Auto-Trading execution
+    "mt5_auto_trade_enabled": False,
     # Output language for analyst reports and final decision
     # Internal agent debate stays in English for reasoning quality
     "output_language": "English",

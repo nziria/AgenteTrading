@@ -163,12 +163,16 @@ MODEL_OPTIONS: ProviderModeOptions = {
     # `ollama pull` beyond the three suggested defaults.
     "ollama": {
         "quick": [
+            ("Qwen 2.5 (3B) - Recommended fast model", "qwen2.5:3b"),
+            ("Qwen 2.5 (7B) - Balanced model", "qwen2.5:7b"),
             ("Qwen3:latest (8B)", "qwen3:latest"),
             ("GPT-OSS:latest (20B)", "gpt-oss:latest"),
             ("GLM-4.7-Flash:latest (30B)", "glm-4.7-flash:latest"),
             ("Custom model ID", "custom"),
         ],
         "deep": [
+            ("Qwen 2.5 (7B) - Recommended reasoning model", "qwen2.5:7b"),
+            ("Qwen 2.5 (3B) - Fast reasoning model", "qwen2.5:3b"),
             ("GLM-4.7-Flash:latest (30B)", "glm-4.7-flash:latest"),
             ("GPT-OSS:latest (20B)", "gpt-oss:latest"),
             ("Qwen3:latest (8B)", "qwen3:latest"),

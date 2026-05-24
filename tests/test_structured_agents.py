@@ -45,6 +45,8 @@ class TestRenderTraderProposal:
             reasoning="Strong technicals + fundamentals.",
             entry_price=189.5,
             stop_loss=178.0,
+            take_profit=200.0,
+            lot_size=0.03,
             position_sizing="6% of portfolio",
         )
         md = render_trader_proposal(p)
@@ -55,10 +57,15 @@ class TestRenderTraderProposal:
         assert "FINAL TRANSACTION PROPOSAL: **BUY**" in md
 
     def test_optional_fields_omitted_when_absent(self):
-        p = TraderProposal(action=TraderAction.SELL, reasoning="Guidance cut.")
+        p = TraderProposal(
+            action=TraderAction.SELL,
+            reasoning="Guidance cut.",
+            stop_loss=110.0,
+            take_profit=90.0,
+            lot_size=0.03,
+        )
         md = render_trader_proposal(p)
         assert "Entry Price" not in md
-        assert "Stop Loss" not in md
         assert "Position Sizing" not in md
         assert "FINAL TRANSACTION PROPOSAL: **SELL**" in md
 
@@ -95,6 +102,7 @@ class TestRenderResearchPlan:
 def _make_trader_state():
     return {
         "company_of_interest": "NVDA",
+        "trade_date": "2026-05-19",
         "investment_plan": "**Recommendation**: Buy\n**Rationale**: ...\n**Strategic Actions**: ...",
     }
 
@@ -107,6 +115,9 @@ def _structured_trader_llm(captured: dict, proposal: TraderProposal | None = Non
         proposal = TraderProposal(
             action=TraderAction.BUY,
             reasoning="Strong setup.",
+            stop_loss=178.0,
+            take_profit=200.0,
+            lot_size=0.03,
         )
     structured = MagicMock()
     structured.invoke.side_effect = lambda prompt: (
@@ -126,6 +137,8 @@ class TestTraderAgent:
             reasoning="AI capex cycle intact; institutional flows constructive.",
             entry_price=189.5,
             stop_loss=178.0,
+            take_profit=200.0,
+            lot_size=0.03,
             position_sizing="6% of portfolio",
         )
         llm = _structured_trader_llm(captured, proposal)

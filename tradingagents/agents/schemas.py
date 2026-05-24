@@ -21,7 +21,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 # ---------------------------------------------------------------------------
@@ -130,12 +130,44 @@ class TraderProposal(BaseModel):
     )
     stop_loss: Optional[float] = Field(
         default=None,
-        description="Optional stop-loss price in the instrument's quote currency.",
+        description="Crucial Stop Loss level. MUST be calculated dynamically by the agent if action is BUY or SELL (do not leave as None). Use a tight scalp-like stop based on close local extremes or 0.5x to 1x ATR to minimize potential losses.",
+    )
+    take_profit: Optional[float] = Field(
+        default=None,
+        description="Crucial Take Profit level. MUST be calculated dynamically by the agent if action is BUY or SELL (do not leave as None). Aim for a conservative, tight scalping target ('fare la formichina' style, e.g. 0.5x to 1x ATR or tight support/resistance boundaries) to secure quick wins.",
+    )
+    lot_size: Optional[float] = Field(
+        default=None,
+        description="Crucial Lot Size to execute on MetaTrader 5 (between 0.01 and 0.60 max). Standard trades should use conservative sizes (0.01 - 0.05 lotti). However, you can scale up and risk larger lot sizes (up to 0.60 lotti max) ONLY if you have exceptionally high conviction ('veramente il momento giusto') AND the Take Profit is set very close for a fast scalp to secure quick wins.",
     )
     position_sizing: Optional[str] = Field(
         default=None,
         description="Optional sizing guidance, e.g. '5% of portfolio'.",
     )
+
+    @model_validator(mode="after")
+    def validate_stops(self) -> TraderProposal:
+        if self.action in (TraderAction.BUY, TraderAction.SELL):
+            if self.stop_loss is None or self.stop_loss <= 0:
+                raise ValueError("Stop loss must be provided and greater than zero for BUY or SELL actions.")
+            if self.take_profit is None or self.take_profit <= 0:
+                raise ValueError("Take profit must be provided and greater than zero for BUY or SELL actions.")
+            if self.lot_size is None or self.lot_size <= 0:
+                raise ValueError("Lot size must be provided and greater than zero for BUY or SELL actions.")
+            if self.lot_size < 0.01 or self.lot_size > 0.60:
+                raise ValueError(f"Lot size must be between 0.01 and 0.60 inclusive. Got: {self.lot_size}")
+            
+            # If lot size is large (> 0.05), enforce a close Take Profit for a fast scalp (within 2.5% of reference price)
+            if self.lot_size > 0.05:
+                ref_price = self.entry_price or self.stop_loss
+                if ref_price:
+                    tp_dist_pct = abs(self.take_profit - ref_price) / ref_price
+                    if tp_dist_pct > 0.025:
+                        raise ValueError(
+                            f"For high lot size {self.lot_size}, the Take Profit must be very close for a fast scalp "
+                            f"(TP distance from reference price must be within 2.5%, got {tp_dist_pct*100:.2f}%)."
+                        )
+        return self
 
 
 def render_trader_proposal(proposal: TraderProposal) -> str:
@@ -154,6 +186,10 @@ def render_trader_proposal(proposal: TraderProposal) -> str:
         parts.extend(["", f"**Entry Price**: {proposal.entry_price}"])
     if proposal.stop_loss is not None:
         parts.extend(["", f"**Stop Loss**: {proposal.stop_loss}"])
+    if proposal.take_profit is not None:
+        parts.extend(["", f"**Take Profit**: {proposal.take_profit}"])
+    if proposal.lot_size is not None:
+        parts.extend(["", f"**Lot Size**: {proposal.lot_size}"])
     if proposal.position_sizing:
         parts.extend(["", f"**Position Sizing**: {proposal.position_sizing}"])
     parts.extend([
@@ -200,10 +236,51 @@ class PortfolioDecision(BaseModel):
         default=None,
         description="Optional target price in the instrument's quote currency.",
     )
+    stop_loss: Optional[float] = Field(
+        default=None,
+        description="Crucial final Stop Loss level to execute on MetaTrader 5. MUST be calculated dynamically by the agent if the rating is BUY, OVERWEIGHT, SELL, or UNDERWEIGHT (do not leave as None). Use a tight scalp-like stop based on close local extremes or 0.5x to 1x ATR to minimize potential losses.",
+    )
+    take_profit: Optional[float] = Field(
+        default=None,
+        description="Crucial final Take Profit level to execute on MetaTrader 5. MUST be calculated dynamically by the agent if the rating is BUY, OVERWEIGHT, SELL, or UNDERWEIGHT (do not leave as None). Aim for a conservative, tight scalping target ('fare la formichina' style, e.g. 0.5x to 1x ATR or tight support/resistance boundaries) to secure quick wins.",
+    )
+    lot_size: Optional[float] = Field(
+        default=None,
+        description="Crucial final Lot Size to execute on MetaTrader 5 (between 0.01 and 0.60 max). Standard trades should use conservative sizes (0.01 - 0.05 lotti). However, you can scale up and risk larger lot sizes (up to 0.60 lotti max) ONLY if you have exceptionally high conviction ('veramente il momento giusto') AND the Take Profit is set very close for a fast scalp to secure quick wins.",
+    )
     time_horizon: Optional[str] = Field(
         default=None,
         description="Optional recommended holding period, e.g. '3-6 months'.",
     )
+
+    @model_validator(mode="after")
+    def validate_stops(self) -> PortfolioDecision:
+        # Only BUY and OVERWEIGHT open *new* positions and require SL/TP/lot_size.
+        # SELL and UNDERWEIGHT are "reduce / close existing" signals; the scheduler's
+        # profit-taking logic handles closures programmatically, so we do NOT force
+        # the LLM to fabricate SL/TP levels for those ratings (it causes validation
+        # loops and useless fallback-to-freetext retries).
+        if self.rating in (PortfolioRating.BUY, PortfolioRating.OVERWEIGHT):
+            if self.stop_loss is None or self.stop_loss <= 0:
+                raise ValueError("Stop loss must be provided and greater than zero for BUY or OVERWEIGHT positions.")
+            if self.take_profit is None or self.take_profit <= 0:
+                raise ValueError("Take profit must be provided and greater than zero for BUY or OVERWEIGHT positions.")
+            if self.lot_size is None or self.lot_size <= 0:
+                raise ValueError("Lot size must be provided and greater than zero for BUY or OVERWEIGHT positions.")
+            if self.lot_size < 0.01 or self.lot_size > 0.60:
+                raise ValueError(f"Lot size must be between 0.01 and 0.60 inclusive. Got: {self.lot_size}")
+
+            # If lot size is large (> 0.05), enforce a close Take Profit for a fast scalp (within 2.5% of reference price)
+            if self.lot_size > 0.05:
+                ref_price = self.price_target or self.stop_loss
+                if ref_price:
+                    tp_dist_pct = abs(self.take_profit - ref_price) / ref_price
+                    if tp_dist_pct > 0.025:
+                        raise ValueError(
+                            f"For high lot size {self.lot_size}, the Take Profit must be very close for a fast scalp "
+                            f"(TP distance from reference price must be within 2.5%, got {tp_dist_pct*100:.2f}%)."
+                        )
+        return self
 
 
 def render_pm_decision(decision: PortfolioDecision) -> str:
@@ -223,6 +300,12 @@ def render_pm_decision(decision: PortfolioDecision) -> str:
     ]
     if decision.price_target is not None:
         parts.extend(["", f"**Price Target**: {decision.price_target}"])
+    if decision.stop_loss is not None:
+        parts.extend(["", f"**Stop Loss**: {decision.stop_loss}"])
+    if decision.take_profit is not None:
+        parts.extend(["", f"**Take Profit**: {decision.take_profit}"])
+    if decision.lot_size is not None:
+        parts.extend(["", f"**Lot Size**: {decision.lot_size}"])
     if decision.time_horizon:
         parts.extend(["", f"**Time Horizon**: {decision.time_horizon}"])
     return "\n".join(parts)

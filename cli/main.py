@@ -648,7 +648,7 @@ def get_ticker():
         validate=lambda value: (
             not value.strip()
             or (
-                all(ch.isalnum() or ch in "._-^" for ch in value.strip())
+                all(ch.isalnum() or ch in "._-^=" for ch in value.strip())
                 and len(value.strip()) <= 32
             )
         )
