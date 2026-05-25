@@ -286,29 +286,59 @@ def main():
     while True:
         start_time = time.time()
         
-        # Gestione Restrizione Fine Settimana e Venerdì pre-chiusura
+        # 1. Determina i ticker attivi per questo ciclo (con restrizione weekend)
         now = datetime.datetime.now()
-        if (now.weekday() == 4 and now.hour >= 20) or now.weekday() in [5, 6]:
-            logger.info("[RESTRIZIONE WEEKEND] Mercati tradizionali chiusi. Trading limitato esclusivamente a BTC-USD.")
-            ticker = "BTC-USD"
-        else:
-            ticker = tickers[cycle_index % len(tickers)]
+        is_weekend = (now.weekday() == 4 and now.hour >= 20) or now.weekday() in [5, 6]
         
+        if is_weekend:
+            logger.info("[RESTRIZIONE WEEKEND] Mercati tradizionali chiusi. Operatività limitata solo a BTC-USD.")
+            active_tickers = ["BTC-USD"]
+        else:
+            active_tickers = tickers
+            
         logger.info("=" * 80)
-        logger.info(f"AVVIO CICLO #{cycle_index + 1} - ASSET CORRENTE: {ticker}")
+        logger.info(f"AVVIO CICLO #{cycle_index + 1} - CONTROLLO ESPOSIZIONE...")
         logger.info("=" * 80)
 
-        # Pre-audit delle posizioni e profit-taking per il ticker corrente
-        audit_res = audit_and_manage_positions(ticker)
+        # 2. Esegui audit e raccogli lo stato di esposizione per ogni ticker attivo
+        free_tickers = []
+        for t in active_tickers:
+            audit_res = audit_and_manage_positions(t)
+            if not audit_res["has_reached_cap"]:
+                free_tickers.append((t, audit_res))
+            else:
+                logger.warning(f"[EXPOSURE] Ticker {t} ha raggiunto il cap di esposizione massima ({audit_res['open_positions_count']} posizioni).")
+
+        # 3. Seleziona il prossimo ticker libero seguendo l'ordine di rotazione
+        selected_ticker = None
+        selected_audit = None
         
-        if audit_res["has_reached_cap"]:
-            logger.warning(f"[EXPOSURE WARNING] Cap di esposizione massima raggiunto per {ticker} (Posizioni attive: {audit_res['open_positions_count']}).")
-            logger.warning("Salto la propagazione del grafo per questo ciclo per prevenire sovraesposizione.")
-            success = True
+        for i in range(len(tickers)):
+            idx = (cycle_index + i) % len(tickers)
+            candidate = tickers[idx]
+            # Cerca se il candidato è tra quelli liberi ed attivi
+            for t, audit_res in free_tickers:
+                if t == candidate:
+                    selected_ticker = t
+                    selected_audit = audit_res
+                    cycle_index = (idx + 1) % len(tickers)
+                    break
+            if selected_ticker:
+                break
+
+        # 4. Esegui la propagazione del grafo sul ticker selezionato, o segnala che tutto è pieno
+        if selected_ticker:
+            logger.info("=" * 80)
+            logger.info(f"SELEZIONATO PER ANALISI: {selected_ticker} (Posizioni attive: {selected_audit['open_positions_count']})")
+            logger.info("=" * 80)
+            success = run_single_cycle(selected_ticker)
         else:
-            success = run_single_cycle(ticker)
-            
-        cycle_index += 1
+            logger.warning("=" * 80)
+            logger.warning("ATTENZIONE: Tutti i mercati attivi in questo ciclo hanno raggiunto il cap massimo di posizioni aperte!")
+            logger.warning("Salto l'analisi e la propagazione del grafo per questo turno.")
+            logger.warning("=" * 80)
+            # Incrementiamo comunque il cycle_index per evitare di rimanere bloccati sullo stesso asset al prossimo turno
+            cycle_index = (cycle_index + 1) % len(tickers)
         
         # Calcola il prossimo orario di avvio
         next_run = datetime.datetime.now() + datetime.timedelta(minutes=interval_minutes)
